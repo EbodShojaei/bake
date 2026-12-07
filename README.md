@@ -228,3 +228,5 @@ pytest  # Run tests
 ## License
 
 MIT License - see [LICENSE](LICENSE) for details.
+
+[![Buy me AI tokens](https://buymeatokens.com/api/badge/bake)](https://buymeatokens.com/bake?ref=badge)
