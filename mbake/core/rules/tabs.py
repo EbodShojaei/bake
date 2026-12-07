@@ -1078,8 +1078,7 @@ class TabsRule(FormatterPlugin):
                 else stripped_line.split("(")[0]
             )
             conditional_stack.append(conditional_type)
-        elif stripped_line.startswith("endif"):
+        elif stripped_line.startswith("endif") and conditional_stack:
             # Closing conditional - remove from stack
-            if conditional_stack:
-                conditional_stack.pop()
+            conditional_stack.pop()
         # Note: 'else' doesn't change the stack depth, just the branch

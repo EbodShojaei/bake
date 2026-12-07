@@ -3106,9 +3106,8 @@ class ConditionalTracker:
                 self.conditional_stack[-1]["type"] = "else"
                 self.conditional_stack[-1]["branch_id"] = self.conditional_branch_id
                 self.conditional_branch_id += 1
-        elif stripped.startswith("endif"):
-            if self.conditional_stack:
-                self.conditional_stack.pop()
+        elif stripped.startswith("endif") and self.conditional_stack:
+            self.conditional_stack.pop()
 
         # Return the context the line was IN (before processing)
         return current_context
