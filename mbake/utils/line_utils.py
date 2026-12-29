@@ -2,6 +2,7 @@
 
 import re
 from collections.abc import Collection, Container, Mapping, Sequence
+from functools import lru_cache
 from typing import Any, Callable, NamedTuple, Optional, Union
 
 from ..constants.makefile_targets import ALL_SPECIAL_MAKE_TARGETS
@@ -524,6 +525,33 @@ def _split_arguments(arguments: str, opener: str, count: int) -> list[str]:
     return parts
 
 
+# The rules ask for the prefix and the depth at every line of a file. Each is
+# read in one pass over the lines and kept for the last few versions of them.
+@lru_cache(maxsize=4)
+def _recipe_prefixes(lines: tuple[str, ...]) -> list[str]:
+    """Return the active .RECIPEPREFIX at each line, and after the last one."""
+    prefixes = ["\t"]
+    for line in lines:
+        match = re.match(r"^\s*\.RECIPEPREFIX\s*(?::=|=)\s*(.)\s*$", line)
+        prefixes.append(match.group(1) if match else prefixes[-1])
+    return prefixes
+
+
+@lru_cache(maxsize=4)
+def _conditional_depths(lines: tuple[str, ...]) -> list[int]:
+    """Return the conditional depth at each line, and after the last one."""
+    depths = [0]
+    for line in lines:
+        stripped = line.strip()
+        depth = depths[-1]
+        if LineUtils.CONDITIONAL_START_PATTERN.match(stripped):
+            depth += 1
+        elif LineUtils.CONDITIONAL_END_PATTERN.match(stripped):
+            depth = max(0, depth - 1)
+        depths.append(depth)
+    return depths
+
+
 class LineUtils:
     """Common line processing utilities used across formatting rules."""
 
@@ -590,13 +618,7 @@ class LineUtils:
         Returns:
             The active recipe prefix character (default: "\t")
         """
-        active_prefix = "\t"  # Default recipe prefix
-        for i in range(line_index):
-            line = lines[i]
-            prefix_match = re.match(r"^\s*\.RECIPEPREFIX\s*(?::=|=)\s*(.)\s*$", line)
-            if prefix_match:
-                active_prefix = prefix_match.group(1)
-        return active_prefix
+        return _recipe_prefixes(tuple(lines))[max(line_index, 0)]
 
     @staticmethod
     def is_recipe_line_with_prefix(line: str, active_prefix: str) -> bool:
@@ -788,15 +810,7 @@ class LineUtils:
         Returns:
             The nesting depth (0 = not in any conditional, 1+ = nested depth)
         """
-        conditional_depth = 0
-        for i in range(line_index):
-            check_line = all_lines[i].strip()
-            if LineUtils.CONDITIONAL_START_PATTERN.match(check_line):
-                conditional_depth += 1
-            elif LineUtils.CONDITIONAL_END_PATTERN.match(check_line):
-                conditional_depth = max(0, conditional_depth - 1)
-
-        return conditional_depth
+        return _conditional_depths(tuple(all_lines))[max(line_index, 0)]
 
     @staticmethod
     def is_makefile_construct(line: str) -> bool:
@@ -1200,17 +1214,19 @@ class LineUtils:
         conditional_depth = LineUtils.get_conditional_depth(line_index, all_lines)
         if conditional_depth > 0:
             # Find the last non-conditional line to see if it was a target
+            depths = _conditional_depths(tuple(all_lines))
             last_non_conditional_line = None
-            for i in range(line_index):
+            for i in range(line_index - 1, -1, -1):
                 check_line = all_lines[i].strip()
                 if (
                     check_line
+                    and depths[i] == 0
                     and not check_line.startswith(
                         ("ifeq", "ifneq", "ifdef", "ifndef", "else", "endif", "#")
                     )
-                    and LineUtils.get_conditional_depth(i, all_lines) == 0
                 ):
                     last_non_conditional_line = check_line
+                    break
 
             # If we're inside a conditional block and the last non-conditional line
             # wasn't a target, then this is not a recipe
